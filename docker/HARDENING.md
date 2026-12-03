@@ -4,31 +4,55 @@
 
 > This file was generated automatically by the hardening agent.
 
-**Policy SHA:** `d636be7e43ef829af6e853da6b3c7566db9f72fe`
+**Policy SHA:** `374911c4be584df24e6da57af2d990570ef0f859`
 
 **Test Policy SHA:** `843adf9e4b8f85d0c08b27b9d0b09dd094b54702`
 
 **Harden Agent Version:** `2`
 
-Action **EnricoMi--publish-unit-test-result-action--docker/v2.25.0** was hardened automatically. 1 finding(s) were identified and resolved across 1 iteration(s).
+Action **EnricoMi--publish-unit-test-result-action--docker/v2.25.0** was hardened automatically. 2 finding(s) were identified and resolved across 1 iteration(s).
 
 ## Findings Fixed
 
 ### script-injection (severity: high)
 
-Rule (b) violation: unquoted shell variable expansion of untrusted data. In the `run:` block, `platform` is assigned from `$DOCKER_PLATFORM` (which is set from `${{ inputs.docker_platform }}`), and then used unquoted inside a conditional expansion: `docker run ${platform:+--platform $platform}`. The inner `$platform` is not double-quoted, so if the input contains shell metacharacters (spaces, semicolons, pipes, etc.), the shell will perform word splitting and glob expansion on it, enabling command injection. The fix is to use `${platform:+--platform "$platform"}`.
+Rule (b): in the 'Publish Test Results' composite step, the shell variable `platform` is set from the workflow-controlled input `inputs.docker_platform` (via env DOCKER_PLATFORM) and then expanded without quotes: `docker run ${platform:+--platform $platform} \`. Because `$platform` is not quoted inside the `:+` alternative, the shell splits it into separate words and expands globs. A crafted value can therefore inject extra arguments into `docker run`, such as additional `-v` mounts or `--privileged`. Fix: use `${platform:+--platform "$platform"}`.
 
 Locations:
 
-- `action.yml:239`
+- `action.yml:250`
+
+### prior-fix (severity: high)
+
+Carried forward from this version's previous harden, which fixed it; fix it again unless the code no longer has the problem. The previous harden changed action.yml without recording a finding for it, and this analysis reported nothing there. Re-apply its security changes unless the code no longer needs them. The previous patch:
+```diff
+diff --git a/docker/action.yml b/docker/action.yml
+index d5746b0..675af26 100644
+--- a/docker/action.yml
++++ b/docker/action.yml
+@@ -228,7 +228,7 @@ runs:
+       run: |
+         # Publish Test Results
+         platform="$DOCKER_PLATFORM"
+-        docker run ${platform:+--platform $platform} \
++        docker run ${platform:+--platform "$platform"} \
+           --workdir "/github/workspace" \
+           --rm \
+           -e "INPUT_CHECK_NAME" \
+
+```
+
+Locations:
+
+- `action.yml`
 
 ## Iteration Notes
 
 ### Iteration 1
 
-**Fixes applied:** script-injection
+**Fixes applied:** script-injection, prior-fix
 
 **Notes:**
 
-Fixed unquoted shell variable expansion in action.yml at the docker run command. Changed `${platform:+--platform $platform}` to `${platform:+--platform "$platform"}` to properly quote the platform variable derived from `inputs.docker_platform`, preventing word splitting and glob expansion on untrusted input.
+Fixed the unquoted docker platform value in action.yml's 'Publish Test Results' step. It now reads `docker run ${platform:+--platform "$platform"}`, so the value reaches docker as one argument instead of being split into words and glob-expanded. This is the same change the previous harden made. All other workflow inputs in that step were already passed through env: and quoted.
 
